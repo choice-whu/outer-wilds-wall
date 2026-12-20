@@ -148,12 +148,17 @@ npm run preview -- --host 127.0.0.1 --port 4173
 
 ### 部署到 Cloudflare Workers
 
-项目已配置好 `cloudflare.config.ts` 与 D1 迁移文件，使用 Cloudflare `cf` CLI 即可部署：
+项目已配置好 `cloudflare.config.ts` 与 D1 迁移文件。`/admin` 与 `/api/admin/*` 默认启用 `ADMIN_TOKEN` 鉴权（未配置密钥时拒绝访问并返回 `503`），部署前请先配置密钥：
 
 ```bash
+# 为 Worker 设置管理台访问口令（Secret）
+cf workers secrets update ADMIN_TOKEN
+
+# 部署 Worker 与静态资源
 npm run deploy
 ```
 
+> 管理台支持浏览器登录（签发 `HttpOnly` + `SameSite=Strict` + HMAC-SHA-256 签名会话 Cookie），也支持接口携带 `Authorization: Bearer <ADMIN_TOKEN>` 请求头。  
 > 若只部署静态页面，直接将构建生成的 `dist/` 目录托管至任意静态站点服务（如 GitHub Pages、Cloudflare Pages、Netlify、Vercel）即可。
 
 ---

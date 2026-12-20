@@ -1,3 +1,177 @@
+export function renderAdminLoginHtml(): string {
+  return `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="theme-color" content="#0b100f" />
+    <title>挪麦遗迹 · 信号台鉴权</title>
+    <style>
+      :root {
+        --bg: #0b0f10;
+        --panel: #11181a;
+        --border: #2c3f41;
+        --ink: #eee9df;
+        --muted: #98aba8;
+        --amber: #f0b160;
+        --teal: #88dfd6;
+        --danger: #e57373;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background:
+          radial-gradient(circle at 80% 10%, rgba(240, 177, 96, 0.09), transparent 34%),
+          radial-gradient(circle at 15% 88%, rgba(136, 223, 214, 0.08), transparent 38%),
+          var(--bg);
+        color: var(--ink);
+        font-family: 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+      }
+      .card {
+        width: 100%;
+        max-width: 390px;
+        background: rgba(17, 24, 26, 0.94);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 28px 24px 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .brand svg {
+        width: 32px;
+        height: 32px;
+        color: var(--amber);
+        flex-shrink: 0;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        letter-spacing: 0.04em;
+      }
+      .sub {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      input {
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #0d1416;
+        color: var(--ink);
+        font: inherit;
+        outline: none;
+      }
+      input:focus {
+        border-color: var(--teal);
+      }
+      button {
+        margin-top: 14px;
+        width: 100%;
+        height: 40px;
+        border-radius: 8px;
+        border: 1px solid rgba(136, 223, 214, 0.42);
+        background: rgba(136, 223, 214, 0.14);
+        color: var(--teal);
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      button:hover:not(:disabled) {
+        background: rgba(136, 223, 214, 0.24);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .err {
+        min-height: 20px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: var(--danger);
+      }
+      .back {
+        display: inline-block;
+        margin-top: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        text-decoration: none;
+      }
+      .back:hover { color: var(--ink); }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <svg viewBox="0 0 60 60" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="30" cy="30" r="24" stroke-dasharray="30 5 2 4"/>
+          <path d="M30 4v8M30 48v8M4 30h8M48 30h8M17 40 29 15l13 25-12-8z"/>
+        </svg>
+        <div>
+          <h1>挪麦遗迹 · 信号台</h1>
+          <p class="sub">请输入管理口令以查看访客记录</p>
+        </div>
+      </div>
+      <form id="loginForm">
+        <label for="tokenInput">管理口令 (ADMIN_TOKEN)</label>
+        <input id="tokenInput" type="password" autocomplete="current-password" placeholder="请输入访问口令" required autofocus />
+        <button id="submitBtn" type="submit">验证进入</button>
+        <div class="err" id="errBox" role="alert"></div>
+      </form>
+      <a class="back" href="/">← 返回遗迹文字墙</a>
+    </main>
+    <script>
+      const form = document.getElementById('loginForm');
+      const tokenInput = document.getElementById('tokenInput');
+      const submitBtn = document.getElementById('submitBtn');
+      const errBox = document.getElementById('errBox');
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        errBox.textContent = '';
+        submitBtn.disabled = true;
+        try {
+          const res = await fetch('/api/admin/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: tokenInput.value.trim() }),
+          });
+          if (res.ok) {
+            location.reload();
+            return;
+          }
+          const data = await res.json().catch(() => ({}));
+          errBox.textContent = data.error || ('验证失败 (' + res.status + ')');
+          tokenInput.select();
+        } catch {
+          errBox.textContent = '网络异常，请稍后重试。';
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>`;
+}
+
 export function renderAdminHtml(): string {
   return `<!doctype html>
 <html lang="zh-CN">
@@ -312,6 +486,7 @@ export function renderAdminHtml(): string {
           <a class="btn" href="/" target="_blank" rel="noopener">打开石壁主页</a>
           <button class="btn primary" id="refreshBtn" type="button">刷新数据</button>
           <button class="btn danger" id="clearBtn" type="button">清空记录</button>
+          <button class="btn" id="logoutBtn" type="button">退出登录</button>
         </div>
       </header>
 
@@ -412,10 +587,19 @@ export function renderAdminHtml(): string {
         return m + ' 分 ' + rem + ' 秒';
       }
 
+      function handleUnauthorized(res) {
+        if (res.status === 401) {
+          location.reload();
+          return true;
+        }
+        return false;
+      }
+
       async function loadVisits() {
         const q = searchEl.value.trim();
         const url = '/api/admin/visits' + (q ? '?q=' + encodeURIComponent(q) : '');
         const res = await fetch(url, { cache: 'no-store' });
+        if (handleUnauthorized(res)) return;
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         const s = data.stats || {};
@@ -497,6 +681,7 @@ export function renderAdminHtml(): string {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ visitorId, label: next.trim() })
           });
+          if (handleUnauthorized(res)) return;
           if (res.ok) {
             toast('备注已保存');
             loadVisits();
@@ -508,6 +693,7 @@ export function renderAdminHtml(): string {
           const id = delBtn.getAttribute('data-del');
           if (!confirm('确认删除这条访问记录？')) return;
           const res = await fetch('/api/admin/visits/' + encodeURIComponent(id), { method: 'DELETE' });
+          if (handleUnauthorized(res)) return;
           if (res.ok) {
             toast('已删除记录');
             loadVisits();
@@ -522,10 +708,16 @@ export function renderAdminHtml(): string {
       document.getElementById('clearBtn').addEventListener('click', async () => {
         if (!confirm('确认清空全部访问记录吗？（保留备注映射）')) return;
         const res = await fetch('/api/admin/visits', { method: 'DELETE' });
+        if (handleUnauthorized(res)) return;
         if (res.ok) {
           toast('记录已清空');
           loadVisits();
         }
+      });
+
+      document.getElementById('logoutBtn').addEventListener('click', async () => {
+        await fetch('/api/admin/logout', { method: 'POST' }).catch(() => {});
+        location.reload();
       });
 
       document.getElementById('copyLinkBtn').addEventListener('click', async () => {

@@ -1,23 +1,141 @@
-import { renderAdminHtml } from './admin'
+import { renderAdminHtml, renderAdminLoginHtml } from './admin'
 
 export interface Env {
   ASSETS: Fetcher
   DB: D1Database
+  ADMIN_TOKEN?: string
 }
 
 const NOINDEX_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow',
   'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
 }
 
-function json(data: unknown, status = 200): Response {
+const SESSION_COOKIE = 'ow_admin_session'
+const SESSION_TTL_SEC = 7 * 24 * 60 * 60
+const encoder = new TextEncoder()
+
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       ...NOINDEX_HEADERS,
+      ...extraHeaders,
     },
   })
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function fromBase64Url(value: string): Uint8Array<ArrayBuffer> | null {
+  if (!/^[A-Za-z0-9\-_]+$/.test(value)) return null
+  try {
+    const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((value.length + 3) % 4)
+    const binary = atob(padded)
+    const buffer = new ArrayBuffer(binary.length)
+    const out = new Uint8Array(buffer)
+    for (let i = 0; i < binary.length; i++) {
+      out[i] = binary.charCodeAt(i)
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+async function verifySecretToken(provided: string, expected: string): Promise<boolean> {
+  if (!provided || !expected) return false
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
+    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
+  ])
+  const va = new Uint8Array(a)
+  const vb = new Uint8Array(b)
+  let diff = va.length ^ vb.length
+  for (let i = 0; i < va.length; i++) {
+    diff |= va[i] ^ vb[i]
+  }
+  return diff === 0
+}
+
+async function getSessionKey(secret: string): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign', 'verify'],
+  )
+}
+
+async function createSessionValue(secret: string): Promise<string> {
+  const exp = String(Date.now() + SESSION_TTL_SEC * 1000)
+  const key = await getSessionKey(secret)
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(`ow-admin-v1:${exp}`)))
+  return `${exp}.${toBase64Url(sig)}`
+}
+
+async function verifySessionValue(cookieValue: string, secret: string): Promise<boolean> {
+  const parts = cookieValue.split('.')
+  if (parts.length !== 2) return false
+  const [expStr, sigStr] = parts
+  if (!/^\d{10,16}$/.test(expStr)) return false
+  const exp = Number(expStr)
+  if (!Number.isFinite(exp) || exp <= Date.now()) return false
+  const sig = fromBase64Url(sigStr)
+  if (!sig || sig.length !== 32) return false
+  const key = await getSessionKey(secret)
+  return crypto.subtle.verify('HMAC', key, sig, encoder.encode(`ow-admin-v1:${expStr}`))
+}
+
+function getCookie(request: Request, name: string): string {
+  const header = request.headers.get('Cookie') || ''
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq === -1) continue
+    if (part.slice(0, eq).trim() === name) {
+      return part.slice(eq + 1).trim()
+    }
+  }
+  return ''
+}
+
+function getBearerToken(request: Request): string {
+  const header = request.headers.get('Authorization') || ''
+  const match = header.match(/^Bearer\s+(.+)$/i)
+  return match ? match[1].trim() : ''
+}
+
+function isSameOriginIfPresent(request: Request, url: URL): boolean {
+  const origin = request.headers.get('Origin')
+  if (!origin) return true
+  return origin === url.origin
+}
+
+function sessionCookieHeader(value: string, maxAge: number, url: URL): string {
+  const secure = url.protocol === 'https:' ? '; Secure' : ''
+  return `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure}`
+}
+
+async function checkAdminAuth(
+  request: Request,
+  secret: string,
+): Promise<{ ok: boolean; viaCookie: boolean }> {
+  const bearer = getBearerToken(request)
+  if (bearer) {
+    return { ok: await verifySecretToken(bearer, secret), viaCookie: false }
+  }
+  const cookieVal = getCookie(request, SESSION_COOKIE)
+  if (!cookieVal) return { ok: false, viaCookie: false }
+  return { ok: await verifySessionValue(cookieVal, secret), viaCookie: true }
 }
 
 function clip(value: unknown, maxLen: number): string {
@@ -216,14 +334,67 @@ export default {
       return json({ ok: true })
     }
 
+    const adminSecret = (env.ADMIN_TOKEN || '').trim()
+
+    if (request.method === 'POST' && url.pathname === '/api/admin/login') {
+      if (!isSameOriginIfPresent(request, url)) return json({ error: 'Forbidden' }, 403)
+      if (!adminSecret) return json({ error: 'Admin authentication is not configured' }, 503)
+      const raw = await request.text()
+      if (raw.length > 2048) return json({ error: 'Payload too large' }, 413)
+      let body: { token?: unknown }
+      try {
+        body = JSON.parse(raw) as { token?: unknown }
+      } catch {
+        return json({ error: 'Invalid JSON' }, 400)
+      }
+      const token = typeof body.token === 'string' ? body.token.trim() : ''
+      if (!(await verifySecretToken(token, adminSecret))) {
+        return json({ error: '口令错误' }, 401)
+      }
+      const sessionVal = await createSessionValue(adminSecret)
+      return json({ ok: true }, 200, {
+        'Set-Cookie': sessionCookieHeader(sessionVal, SESSION_TTL_SEC, url),
+      })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/admin/logout') {
+      if (!isSameOriginIfPresent(request, url)) return json({ error: 'Forbidden' }, 403)
+      return json({ ok: true }, 200, {
+        'Set-Cookie': sessionCookieHeader('', 0, url),
+      })
+    }
+
     if (request.method === 'GET' && (url.pathname === '/admin' || url.pathname === '/admin/')) {
-      return new Response(renderAdminHtml(), {
+      if (!adminSecret) {
+        return new Response('管理台尚未配置 ADMIN_TOKEN 密钥，已拒绝访问。', {
+          status: 503,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            ...NOINDEX_HEADERS,
+          },
+        })
+      }
+      const auth = await checkAdminAuth(request, adminSecret)
+      return new Response(auth.ok ? renderAdminHtml() : renderAdminLoginHtml(), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           ...NOINDEX_HEADERS,
         },
       })
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      if (!adminSecret) return json({ error: 'Admin authentication is not configured' }, 503)
+      const auth = await checkAdminAuth(request, adminSecret)
+      if (!auth.ok) return json({ error: 'Unauthorized' }, 401)
+      if (
+        auth.viaCookie &&
+        (request.method === 'POST' || request.method === 'DELETE' || request.method === 'PUT' || request.method === 'PATCH') &&
+        !isSameOriginIfPresent(request, url)
+      ) {
+        return json({ error: 'Forbidden' }, 403)
+      }
     }
 
     if (request.method === 'GET' && url.pathname === '/api/admin/visits') {
@@ -324,6 +495,10 @@ export default {
     if (request.method === 'DELETE' && url.pathname === '/api/admin/visits') {
       await env.DB.prepare('DELETE FROM visits').run()
       return json({ ok: true })
+    }
+
+    if (url.pathname.startsWith('/api/admin/')) {
+      return json({ error: 'Not found' }, 404)
     }
 
     return env.ASSETS.fetch(request)
