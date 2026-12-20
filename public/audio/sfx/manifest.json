@@ -1,0 +1,112 @@
+[
+  {
+    "id": "translator_equip",
+    "file": "translator_equip.mp3",
+    "label": "举起翻译器",
+    "source": "extracted",
+    "loop": false,
+    "defaultVolume": 0.85,
+    "durationSec": 0.85,
+    "trigger": "按 E 或点击遗迹墙装备翻译器时触发"
+  },
+  {
+    "id": "translator_stow",
+    "file": "translator_stow.mp3",
+    "label": "收拾翻译器",
+    "source": "extracted",
+    "loop": false,
+    "defaultVolume": 0.85,
+    "durationSec": 0.8,
+    "trigger": "按右键或 Q 收起翻译器时触发"
+  },
+  {
+    "id": "translator_scan_loop",
+    "file": "translator_scan_loop.wav",
+    "label": "扫描破译循环声",
+    "source": "extracted",
+    "loop": true,
+    "defaultVolume": 0.72,
+    "durationSec": 0.7,
+    "trigger": "按住左键或空格扫描未翻译螺旋文字时循环播放"
+  },
+  {
+    "id": "translator_decode_done",
+    "file": "translator_decode_done.mp3",
+    "label": "破译完成提示音",
+    "source": "hybrid",
+    "loop": false,
+    "defaultVolume": 0.8,
+    "durationSec": 0.38,
+    "trigger": "文字破译完成、螺旋转为银白色瞬间触发"
+  },
+  {
+    "id": "spiral_grow",
+    "file": "spiral_grow.mp3",
+    "label": "螺旋分支动态生长",
+    "source": "extracted",
+    "loop": false,
+    "defaultVolume": 0.85,
+    "durationSec": 0.84,
+    "trigger": "子螺旋从分叉点发紫光动态舒展长出时触发"
+  },
+  {
+    "id": "beam_lock",
+    "file": "beam_lock.mp3",
+    "label": "光束锁定微鸣",
+    "source": "hybrid",
+    "loop": false,
+    "defaultVolume": 0.55,
+    "durationSec": 0.28,
+    "trigger": "准星对准可扫描的螺旋分支、激光束锁定瞬间触发"
+  },
+  {
+    "id": "flashlight_toggle",
+    "file": "flashlight_toggle.mp3",
+    "label": "宇航服手电筒开关",
+    "source": "synthesized",
+    "loop": false,
+    "defaultVolume": 0.75,
+    "durationSec": 0.16,
+    "trigger": "按 F 切换手电筒开关时触发"
+  },
+  {
+    "id": "footstep_1",
+    "file": "footstep_1.mp3",
+    "label": "石板脚步声 1",
+    "source": "synthesized",
+    "loop": false,
+    "defaultVolume": 0.45,
+    "durationSec": 0.24,
+    "trigger": "WASD 在遗迹大厅内行走时随机轮播"
+  },
+  {
+    "id": "footstep_2",
+    "file": "footstep_2.mp3",
+    "label": "石板脚步声 2",
+    "source": "synthesized",
+    "loop": false,
+    "defaultVolume": 0.45,
+    "durationSec": 0.24,
+    "trigger": "WASD 在遗迹大厅内行走时随机轮播"
+  },
+  {
+    "id": "footstep_3",
+    "file": "footstep_3.mp3",
+    "label": "石板脚步声 3",
+    "source": "synthesized",
+    "loop": false,
+    "defaultVolume": 0.45,
+    "durationSec": 0.24,
+    "trigger": "WASD 在遗迹大厅内行走时随机轮播"
+  },
+  {
+    "id": "ruin_ambience",
+    "file": "ruin_ambience.wav",
+    "label": "遗迹石室环境底噪",
+    "source": "extracted",
+    "loop": true,
+    "defaultVolume": 0.42,
+    "durationSec": 3.2,
+    "trigger": "进入遗迹后持续循环播放的低频石室氛围声"
+  }
+]

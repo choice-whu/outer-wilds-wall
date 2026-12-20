@@ -1,0 +1,1 @@
+ALTER TABLE visits ADD COLUMN load_state TEXT NOT NULL DEFAULT '';

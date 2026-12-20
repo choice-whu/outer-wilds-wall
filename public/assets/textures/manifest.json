@@ -1,0 +1,108 @@
+{
+  "pbrSets": {
+    "wall_basalt": {
+      "size": [
+        1024,
+        1024
+      ],
+      "tiling": "xy",
+      "albedo": "wall_basalt_albedo.png",
+      "normal": "wall_basalt_normal.png",
+      "roughness": "wall_basalt_roughness.png",
+      "seamLR": 4.24,
+      "seamTB": 2.41
+    },
+    "floor_hex": {
+      "size": [
+        1024,
+        1024
+      ],
+      "tiling": "xy",
+      "albedo": "floor_hex_albedo.png",
+      "normal": "floor_hex_normal.png",
+      "roughness": "floor_hex_roughness.png",
+      "seamLR": 9.16,
+      "seamTB": 5.18
+    },
+    "wall_sandstone": {
+      "size": [
+        1024,
+        1024
+      ],
+      "tiling": "xy",
+      "albedo": "wall_sandstone_albedo.png",
+      "normal": "wall_sandstone_normal.png",
+      "roughness": "wall_sandstone_roughness.png",
+      "seamLR": 9.35,
+      "seamTB": 11.43
+    },
+    "frieze_zigzag": {
+      "size": [
+        1024,
+        512
+      ],
+      "tiling": "x_only",
+      "albedo": "frieze_zigzag_albedo.png",
+      "normal": "frieze_zigzag_normal.png",
+      "roughness": "frieze_zigzag_roughness.png",
+      "seamLR": 3.94,
+      "seamTB": null
+    }
+  },
+  "cutouts": {
+    "translator_foreground": {
+      "file": "translator_foreground.png",
+      "size": [
+        1672,
+        941
+      ],
+      "crtRectPx": [
+        217,
+        625,
+        916,
+        210
+      ],
+      "tapeWindowPx": {
+        "cx": 1462,
+        "cy": 542,
+        "radius": 121
+      },
+      "scannerNozzlePx": [
+        1175,
+        295
+      ]
+    },
+    "tape_reel_wheel": {
+      "file": "tape_reel_wheel.png",
+      "size": [
+        512,
+        512
+      ],
+      "centerPx": [
+        256,
+        256
+      ]
+    },
+    "nomai_sconce": {
+      "file": "nomai_sconce.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "nomai_eye_relief": {
+      "file": "nomai_eye_relief.png",
+      "size": [
+        1024,
+        1024
+      ]
+    },
+    "translator_concept_cutout": {
+      "file": "translator_concept_cutout.png",
+      "size": [
+        1024,
+        1024
+      ]
+    }
+  }
+}

@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>哈斯翻译器 — 音效前置资源试听台</title>
+  <style>
+    :root {
+      --bg: #080d0c;
+      --panel: #111c1a;
+      --crt-bg: radial-gradient(ellipse at center, #1b5649 0%, #0a2620 55%, #04100d 100%);
+      --crt-border: #384c56;
+      --cyan: #6ce8ff;
+      --violet: #8b8eff;
+      --orange: #ff9c3b;
+      --text: #d9f4ec;
+      --muted: #7da69c;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(110, 114, 255, 0.10), transparent 38%),
+        radial-gradient(circle at 82% 18%, rgba(255, 156, 59, 0.08), transparent 36%),
+        var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+      padding: 28px 20px 48px;
+    }
+
+    .container {
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 20px;
+      border-bottom: 1px solid rgba(108, 232, 255, 0.18);
+      padding-bottom: 14px;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: #eafaf5;
+    }
+
+    .header p {
+      margin: 6px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      font-size: 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(139, 142, 255, 0.45);
+      background: rgba(139, 142, 255, 0.12);
+      color: #c8caff;
+    }
+
+    /* CRT Simulator */
+    .crt-shell {
+      background: linear-gradient(180deg, #4b5a63 0%, #344048 100%);
+      border: 2px solid #60727c;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+      margin-bottom: 22px;
+    }
+
+    .crt-screen {
+      position: relative;
+      background: var(--crt-bg);
+      border: 3px solid #162226;
+      border-radius: 8px;
+      padding: 22px 24px;
+      min-height: 118px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      overflow: hidden;
+      box-shadow: inset 0 0 28px rgba(0, 0, 0, 0.72);
+    }
+
+    .crt-screen::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.14) 0px,
+        rgba(0, 0, 0, 0.14) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    .crt-text {
+      position: relative;
+      z-index: 1;
+      font-size: 17px;
+      line-height: 1.65;
+      text-shadow: 0 0 10px rgba(130, 255, 224, 0.42);
+      word-break: break-all;
+      max-width: 780px;
+    }
+
+    .crt-text.cipher {
+      font-family: "Consolas", "JetBrains Mono", monospace;
+      font-size: 15px;
+      color: #b7f5e4;
+    }
+
+    .hl { color: var(--orange); text-shadow: 0 0 10px rgba(255, 156, 59, 0.45); }
+
+    .sim-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .btn {
+      cursor: pointer;
+      border: 1px solid rgba(108, 232, 255, 0.35);
+      background: rgba(12, 30, 28, 0.85);
+      color: var(--text);
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+      user-select: none;
+    }
+
+    .btn:hover {
+      border-color: var(--cyan);
+      background: rgba(20, 52, 47, 0.92);
+    }
+
+    .btn:active, .btn.active {
+      transform: scale(0.98);
+      border-color: var(--orange);
+      background: rgba(56, 39, 18, 0.85);
+      color: #ffe3c4;
+    }
+
+    .btn-primary {
+      border-color: rgba(139, 142, 255, 0.65);
+      background: rgba(55, 58, 128, 0.35);
+      font-weight: 600;
+    }
+
+    .btn-primary.scanning {
+      border-color: var(--cyan);
+      background: rgba(24, 96, 108, 0.65);
+      box-shadow: 0 0 16px rgba(108, 232, 255, 0.35);
+    }
+
+    .progress-bar {
+      flex: 1;
+      min-width: 180px;
+      height: 8px;
+      background: rgba(0, 0, 0, 0.45);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(108, 232, 255, 0.22);
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--violet), var(--cyan));
+      transition: width 0.04s linear;
+    }
+
+    /* Mixer & BGM Bar */
+    .mixer-panel {
+      background: var(--panel);
+      border: 1px solid rgba(108, 232, 255, 0.2);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      font-size: 13px;
+    }
+
+    .mixer-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input[type="range"] {
+      accent-color: var(--cyan);
+      cursor: pointer;
+    }
+
+    .file-label {
+      cursor: pointer;
+      padding: 7px 12px;
+      border-radius: 7px;
+      border: 1px dashed rgba(255, 156, 59, 0.55);
+      color: #ffd3a6;
+      background: rgba(255, 156, 59, 0.08);
+    }
+
+    .file-label:hover {
+      background: rgba(255, 156, 59, 0.16);
+    }
+
+    input[type="file"] { display: none; }
+
+    /* Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(108, 232, 255, 0.16);
+      border-radius: 10px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      transition: border-color 0.15s ease;
+    }
+
+    .card.playing {
+      border-color: var(--cyan);
+      box-shadow: 0 0 18px rgba(108, 232, 255, 0.14);
+    }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: #eefbf7;
+    }
+
+    .card-file {
+      font-family: "Consolas", monospace;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .tag {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .tag-extracted { background: rgba(139, 142, 255, 0.16); color: #c5c8ff; border: 1px solid rgba(139, 142, 255, 0.35); }
+    .tag-hybrid { background: rgba(108, 232, 255, 0.14); color: #aef4ff; border: 1px solid rgba(108, 232, 255, 0.35); }
+    .tag-synthesized { background: rgba(255, 156, 59, 0.14); color: #ffd1a3; border: 1px solid rgba(255, 156, 59, 0.35); }
+
+    .card-desc {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #a9cbc3;
+    }
+
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h1>哈斯便携翻译器 — 音效前置资源试听台</h1>
+        <p>本地双击即可直接试听全套遗迹音效、模拟「按住翻译」连贯时序，并测试《Travelers' Encore》混音比例。</p>
+      </div>
+      <span class="badge">public/audio/sfx · 11 个前置音效就绪</span>
+    </div>
+
+    <!-- Interactive Translation Sequence Simulator -->
+    <div class="crt-shell">
+      <div class="crt-screen">
+        <div id="crtText" class="crt-text">&lt;!&gt;未翻译的挪麦文字&lt;!&gt;</div>
+      </div>
+      <div class="sim-controls">
+        <button id="holdTranslateBtn" class="btn btn-primary">按住模拟扫描翻译 (0.85s)</button>
+        <div class="progress-bar"><div id="scanProgress" class="progress-fill"></div></div>
+        <button id="simEquipBtn" class="btn">模拟举起/收拾</button>
+        <button id="simStepBtn" class="btn">模拟走动脚步</button>
+      </div>
+    </div>
+
+    <!-- Ambience & BGM Mixer -->
+    <div class="mixer-panel">
+      <button id="ambienceToggleBtn" class="btn">开启遗迹环境底噪 (循环)</button>
+      <div class="mixer-group">
+        <label for="sfxVol">音效音量</label>
+        <input id="sfxVol" type="range" min="0" max="1" step="0.02" value="0.9" />
+      </div>
+      <div class="mixer-group">
+        <label for="bgmVol">音乐音量</label>
+        <input id="bgmVol" type="range" min="0" max="1" step="0.02" value="0.55" />
+      </div>
+      <label class="file-label" title="选择你本地的 travelers-encore.mp3 测试叠加混音">
+        选择本地音乐 (Travelers' Encore)
+        <input id="bgmFileInput" type="file" accept="audio/*" />
+      </label>
+      <button id="bgmPlayBtn" class="btn" disabled>播放/暂停音乐</button>
+      <span id="bgmStatus" style="color: var(--muted); font-size: 12px;">未选择本地 BGM（可在 bgm/README.txt 查看放置路径）</span>
+    </div>
+
+    <!-- Individual SFX Cards -->
+    <div id="sfxGrid" class="grid"></div>
+  </div>
+
+  <script>
+    const SFX_LIST = [
+      { id: "translator_equip", file: "./sfx/translator_equip.mp3", label: "举起翻译器", source: "extracted", loop: false, defaultVolume: 0.85, durationSec: 0.85, trigger: "按 E 或点击遗迹墙装备翻译器时触发" },
+      { id: "translator_stow", file: "./sfx/translator_stow.mp3", label: "收拾翻译器", source: "extracted", loop: false, defaultVolume: 0.85, durationSec: 0.80, trigger: "按右键或 Q 收起翻译器时触发" },
+      { id: "beam_lock", file: "./sfx/beam_lock.mp3", label: "光束锁定微鸣", source: "hybrid", loop: false, defaultVolume: 0.55, durationSec: 0.28, trigger: "准星对准可扫描的螺旋分支、激光束锁定瞬间触发" },
+      { id: "translator_scan_loop", file: "./sfx/translator_scan_loop.wav", label: "扫描破译循环声 (无缝WAV)", source: "extracted", loop: true, defaultVolume: 0.72, durationSec: 0.70, trigger: "按住左键或空格扫描未翻译螺旋文字时循环播放" },
+      { id: "translator_decode_done", file: "./sfx/translator_decode_done.mp3", label: "破译完成提示音", source: "hybrid", loop: false, defaultVolume: 0.80, durationSec: 0.38, trigger: "文字破译完成、螺旋转为银白色瞬间触发" },
+      { id: "spiral_grow", file: "./sfx/spiral_grow.mp3", label: "螺旋分支动态生长", source: "extracted", loop: false, defaultVolume: 0.85, durationSec: 0.84, trigger: "子螺旋从分叉点发紫光动态舒展长出时触发" },
+      { id: "flashlight_toggle", file: "./sfx/flashlight_toggle.mp3", label: "宇航服手电筒开关", source: "synthesized", loop: false, defaultVolume: 0.75, durationSec: 0.16, trigger: "按 F 切换手电筒开关时触发" },
+      { id: "footstep_1", file: "./sfx/footstep_1.mp3", label: "石板脚步声 1", source: "synthesized", loop: false, defaultVolume: 0.45, durationSec: 0.24, trigger: "WASD 在遗迹大厅内行走时随机轮播" },
+      { id: "footstep_2", file: "./sfx/footstep_2.mp3", label: "石板脚步声 2", source: "synthesized", loop: false, defaultVolume: 0.45, durationSec: 0.24, trigger: "WASD 在遗迹大厅内行走时随机轮播" },
+      { id: "footstep_3", file: "./sfx/footstep_3.mp3", label: "石板脚步声 3", source: "synthesized", loop: false, defaultVolume: 0.45, durationSec: 0.24, trigger: "WASD 在遗迹大厅内行走时随机轮播" },
+      { id: "ruin_ambience", file: "./sfx/ruin_ambience.wav", label: "遗迹石室环境底噪 (无缝WAV)", source: "extracted", loop: true, defaultVolume: 0.42, durationSec: 3.20, trigger: "进入遗迹后持续循环播放的低频石室氛围声" }
+    ];
+
+    const SOURCE_TEXT = {
+      extracted: ["实机提取", "tag-extracted"],
+      hybrid: ["提取+润色", "tag-hybrid"],
+      synthesized: ["程序合成", "tag-synthesized"]
+    };
+
+    const audioMap = new Map();
+    let masterSfxVol = 0.9;
+    let ambiencePlaying = false;
+    let equipped = false;
+    let stepIdx = 0;
+
+    function getAudio(item) {
+      if (!audioMap.has(item.id)) {
+        const el = new Audio(item.file);
+        el.loop = item.loop;
+        el.preload = "auto";
+        audioMap.set(item.id, { el, item, card: null, btn: null });
+      }
+      return audioMap.get(item.id);
+    }
+
+    function playById(id, restart = true) {
+      const entry = [...audioMap.values()].find(x => x.item.id === id);
+      if (!entry) return;
+      const { el, item, card, btn } = entry;
+      el.volume = Math.min(1, item.defaultVolume * masterSfxVol);
+      if (restart) el.currentTime = 0;
+      el.play().catch(() => {});
+      if (card) card.classList.add("playing");
+      if (btn && item.loop) btn.textContent = "停止循环";
+      el.onended = () => {
+        if (!item.loop) {
+          if (card) card.classList.remove("playing");
+        }
+      };
+    }
+
+    function stopById(id) {
+      const entry = [...audioMap.values()].find(x => x.item.id === id);
+      if (!entry) return;
+      entry.el.pause();
+      entry.el.currentTime = 0;
+      if (entry.card) entry.card.classList.remove("playing");
+      if (entry.btn) entry.btn.textContent = entry.item.loop ? "循环试听" : "播放";
+    }
+
+    // Build grid
+    const grid = document.getElementById("sfxGrid");
+    for (const item of SFX_LIST) {
+      const entry = getAudio(item);
+      const card = document.createElement("div");
+      card.className = "card";
+      const [srcLabel, srcCls] = SOURCE_TEXT[item.source];
+      card.innerHTML = `
+        <div>
+          <div class="card-top">
+            <div>
+              <div class="card-title">${item.label}</div>
+              <div class="card-file">${item.file.replace("./sfx/", "")}</div>
+            </div>
+            <span class="tag ${srcCls}">${srcLabel}</span>
+          </div>
+          <div class="card-desc" style="margin-top:8px;">${item.trigger}</div>
+        </div>
+        <div class="card-footer">
+          <span>时长 ${item.durationSec.toFixed(2)}s · 默认音量 ${Math.round(item.defaultVolume * 100)}%</span>
+          <button class="btn">${item.loop ? "循环试听" : "播放"}</button>
+        </div>
+      `;
+      const btn = card.querySelector("button");
+      entry.card = card;
+      entry.btn = btn;
+      btn.addEventListener("click", () => {
+        if (item.loop && !entry.el.paused) {
+          stopById(item.id);
+          if (item.id === "ruin_ambience") {
+            ambiencePlaying = false;
+            document.getElementById("ambienceToggleBtn").classList.remove("active");
+            document.getElementById("ambienceToggleBtn").textContent = "开启遗迹环境底噪 (循环)";
+          }
+        } else {
+          playById(item.id, true);
+          if (item.id === "ruin_ambience") {
+            ambiencePlaying = true;
+            document.getElementById("ambienceToggleBtn").classList.add("active");
+            document.getElementById("ambienceToggleBtn").textContent = "关闭遗迹环境底噪 (播放中)";
+          }
+        }
+      });
+      grid.appendChild(card);
+    }
+
+    // Volume sliders
+    document.getElementById("sfxVol").addEventListener("input", (e) => {
+      masterSfxVol = parseFloat(e.target.value);
+      for (const { el, item } of audioMap.values()) {
+        if (!el.paused) el.volume = Math.min(1, item.defaultVolume * masterSfxVol);
+      }
+    });
+
+    // Ambience toggle
+    const ambBtn = document.getElementById("ambienceToggleBtn");
+    ambBtn.addEventListener("click", () => {
+      ambiencePlaying = !ambiencePlaying;
+      if (ambiencePlaying) {
+        playById("ruin_ambience", false);
+        ambBtn.classList.add("active");
+        ambBtn.textContent = "关闭遗迹环境底噪 (播放中)";
+      } else {
+        stopById("ruin_ambience");
+        ambBtn.classList.remove("active");
+        ambBtn.textContent = "开启遗迹环境底噪 (循环)";
+      }
+    });
+
+    // Local BGM tester
+    const bgmAudio = new Audio();
+    bgmAudio.loop = true;
+    bgmAudio.volume = 0.55;
+    const bgmPlayBtn = document.getElementById("bgmPlayBtn");
+    const bgmStatus = document.getElementById("bgmStatus");
+    let bgmUrl = null;
+
+    // Auto-check ./bgm/travelers-encore.flac first, then fallback to .mp3
+    const bgmCandidates = [
+      { url: "./bgm/travelers-encore.flac", label: "bgm/travelers-encore.flac (无损 FLAC)" },
+      { url: "./bgm/travelers-encore.mp3", label: "bgm/travelers-encore.mp3" }
+    ];
+    let candidateIdx = 0;
+
+    function tryNextBgmCandidate() {
+      if (bgmUrl || candidateIdx >= bgmCandidates.length) return;
+      const cand = bgmCandidates[candidateIdx++];
+      bgmAudio.src = cand.url;
+      bgmAudio.dataset.candLabel = cand.label;
+    }
+
+    bgmAudio.addEventListener("canplaythrough", () => {
+      if (!bgmUrl && bgmAudio.dataset.candLabel) {
+        bgmPlayBtn.disabled = false;
+        bgmStatus.textContent = `已就绪: ${bgmAudio.dataset.candLabel}，可点击播放混音测试`;
+      }
+    });
+
+    bgmAudio.addEventListener("error", () => {
+      if (!bgmUrl) tryNextBgmCandidate();
+    });
+
+    tryNextBgmCandidate();
+
+    document.getElementById("bgmFileInput").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (bgmUrl) URL.revokeObjectURL(bgmUrl);
+      bgmUrl = URL.createObjectURL(file);
+      bgmAudio.src = bgmUrl;
+      bgmAudio.play().then(() => {
+        bgmPlayBtn.disabled = false;
+        bgmPlayBtn.classList.add("active");
+        bgmStatus.textContent = `正在播放: ${file.name}`;
+      }).catch(() => {});
+    });
+
+    bgmPlayBtn.addEventListener("click", () => {
+      if (bgmAudio.paused) {
+        bgmAudio.play();
+        bgmPlayBtn.classList.add("active");
+      } else {
+        bgmAudio.pause();
+        bgmPlayBtn.classList.remove("active");
+      }
+    });
+
+    document.getElementById("bgmVol").addEventListener("input", (e) => {
+      bgmAudio.volume = parseFloat(e.target.value);
+    });
+
+    // Equip/Stow & Footsteps quick buttons
+    document.getElementById("simEquipBtn").addEventListener("click", () => {
+      equipped = !equipped;
+      playById(equipped ? "translator_equip" : "translator_stow", true);
+    });
+
+    document.getElementById("simStepBtn").addEventListener("click", () => {
+      stepIdx = (stepIdx % 3) + 1;
+      playById(`footstep_${stepIdx}`, true);
+    });
+
+    // Hold-to-Translate sequence simulator
+    const holdBtn = document.getElementById("holdTranslateBtn");
+    const crtText = document.getElementById("crtText");
+    const scanProgress = document.getElementById("scanProgress");
+    const CIPHER_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789[]{}|\\/=+-*^@#!?;:";
+    let scanTimer = null;
+    let cipherTimer = null;
+    let scanning = false;
+    let scanStart = 0;
+    const SCAN_DURATION_MS = 850;
+
+    function randomCipher(len) {
+      let s = "";
+      for (let i = 0; i < len; i++) {
+        s += CIPHER_CHARS[Math.floor(Math.random() * CIPHER_CHARS.length)];
+      }
+      return s;
+    }
+
+    function startScanSim() {
+      if (scanning) return;
+      scanning = true;
+      scanStart = performance.now();
+      holdBtn.classList.add("scanning");
+      playById("beam_lock", true);
+      playById("translator_scan_loop", true);
+
+      crtText.className = "crt-text cipher";
+      crtText.textContent = randomCipher(68);
+      cipherTimer = setInterval(() => {
+        crtText.textContent = randomCipher(68);
+      }, 45);
+
+      scanTimer = setInterval(() => {
+        const elapsed = performance.now() - scanStart;
+        const p = Math.min(1, elapsed / SCAN_DURATION_MS);
+        scanProgress.style.width = `${(p * 100).toFixed(1)}%`;
+        if (p >= 1) {
+          finishScanSim();
+        }
+      }, 20);
+    }
+
+    function finishScanSim() {
+      clearInterval(scanTimer);
+      clearInterval(cipherTimer);
+      scanning = false;
+      holdBtn.classList.remove("scanning");
+      stopById("translator_scan_loop");
+      playById("translator_decode_done", true);
+      setTimeout(() => playById("spiral_grow", true), 90);
+      crtText.className = "crt-text";
+      crtText.innerHTML = `老友：<span class="hl">挪麦翻译器</span>已校准完成！即使宇宙会迎来<span class="hl">超新星</span>，此刻我们一起看过的群星依然闪耀。`;
+    }
+
+    function cancelScanSim() {
+      if (!scanning) return;
+      clearInterval(scanTimer);
+      clearInterval(cipherTimer);
+      scanning = false;
+      holdBtn.classList.remove("scanning");
+      stopById("translator_scan_loop");
+      scanProgress.style.width = "0%";
+      crtText.className = "crt-text";
+      crtText.textContent = "<!>未翻译的挪麦文字<!>";
+    }
+
+    holdBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      startScanSim();
+    });
+    window.addEventListener("pointerup", cancelScanSim);
+    window.addEventListener("pointercancel", cancelScanSim);
+  </script>
+</body>
+</html>

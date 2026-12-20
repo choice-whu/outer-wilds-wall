@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D 美术贴图与抠像资源检视台</title>
+  <style>
+    :root {
+      --bg: #0a0f10;
+      --panel: #131c1e;
+      --border: rgba(108, 232, 255, 0.2);
+      --cyan: #6ce8ff;
+      --orange: #ff9c3b;
+      --text: #e4f5f0;
+      --muted: #84a7a0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      padding: 26px 20px 56px;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    .head {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px;
+      border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 22px;
+    }
+    .head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.05em; }
+    .head p { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; margin-bottom: 18px; font-size: 13px;
+    }
+    .btn {
+      cursor: pointer; border: 1px solid rgba(108, 232, 255, 0.3);
+      background: rgba(15, 32, 34, 0.9); color: var(--text);
+      padding: 6px 12px; border-radius: 7px; font-size: 12px; font-family: inherit;
+    }
+    .btn.active { border-color: var(--cyan); background: rgba(25, 86, 98, 0.65); color: #fff; }
+    .section-title {
+      font-size: 16px; font-weight: 600; margin: 26px 0 12px; color: #ccf4eb;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .pbr-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .card-title { font-size: 14px; font-weight: 600; }
+    .card-sub { font-size: 11px; color: var(--muted); font-family: Consolas, monospace; }
+    .tex-box {
+      width: 100%; aspect-ratio: 1 / 1; border-radius: 7px; border: 1px solid rgba(255,255,255,0.08);
+      background-repeat: repeat; background-position: 0 0; background-size: 100% 100%;
+    }
+    .tex-box.tile2x2 { background-size: 50% 50%; }
+    .tex-box.trim { aspect-ratio: 2 / 1; }
+    .tex-box.trim.tile2x2 { background-size: 50% 100%; }
+
+    .cutout-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px;
+    }
+    .cutout-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: 8px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center;
+      background-size: 24px 24px;
+    }
+    .bg-checker {
+      background-color: #25282c;
+      background-image:
+        linear-gradient(45deg, #32363c 25%, transparent 25%),
+        linear-gradient(-45deg, #32363c 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #32363c 75%),
+        linear-gradient(-45deg, transparent 75%, #32363c 75%);
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+    .bg-basalt { background: url("./wall_basalt_albedo.png") repeat center / 240px 240px; }
+    .bg-sandstone { background: url("./wall_sandstone_albedo.png") repeat center / 240px 240px; }
+    .cutout-stage img { max-width: 94%; max-height: 94%; object-fit: contain; display: block; }
+
+    /* Live translator + spinning tape reel demo */
+    .translator-demo {
+      position: relative; width: 100%; max-width: 900px; aspect-ratio: 1672 / 941;
+      border-radius: 10px; overflow: hidden; border: 1px solid var(--border); margin-top: 10px;
+    }
+    .translator-demo .fg {
+      position: relative; z-index: 2; width: 100%; height: 100%; display: block; pointer-events: none;
+    }
+    .tape-clip {
+      position: absolute; z-index: 3;
+      /* Measured center (1462, 542) radius 121 on 1672x941 */
+      left: calc(1462 / 1672 * 100%);
+      top: calc(542 / 941 * 100%);
+      width: calc(242 / 1672 * 100%);
+      height: calc(242 / 941 * 100%);
+      transform: translate(-50%, -50%);
+      clip-path: polygon(0% 0%, 100% 0%, 100% 48%, 0% 62%);
+      border-radius: 50%;
+      overflow: hidden;
+      opacity: 0.92;
+    }
+    .tape-clip img {
+      width: 100%; height: 100%; display: block;
+      animation: spin 3.2s linear infinite;
+    }
+    .tape-clip.fast img { animation-duration: 0.65s; }
+    .tape-clip.paused img { animation-play-state: paused; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
+    .crt-overlay-text {
+      position: absolute; z-index: 4;
+      left: calc(217 / 1672 * 100%);
+      top: calc(625 / 941 * 100%);
+      width: calc(916 / 1672 * 100%);
+      height: calc(210 / 941 * 100%);
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      padding: 0 24px; color: #d8faef; font-size: clamp(12px, 1.5vw, 18px);
+      text-shadow: 0 0 10px rgba(120, 255, 220, 0.5);
+      transform: rotate(-0.8deg);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>2D 美术贴图与抠像资源检视台</h1>
+        <p>共输出 4 套 PBR 无缝材质（12 张）+ 5 张去背消溢色 RGBA 成品图，全部位于 public/assets/textures/。</p>
+      </div>
+    </div>
+
+    <div class="section-title">一、4 套场景 PBR 贴图（无缝平铺 + OpenGL 法线 + 粗糙度）</div>
+    <div class="toolbar">
+      <span>贴图通道：</span>
+      <button class="btn active" data-channel="albedo">颜色图 Albedo</button>
+      <button class="btn" data-channel="normal">法线图 Normal (+Y)</button>
+      <button class="btn" data-channel="roughness">粗糙度 Roughness</button>
+      <span style="margin-left:12px;">平铺检视：</span>
+      <button class="btn active" id="tileBtn">2×2 无缝平铺预览</button>
+    </div>
+
+    <div class="pbr-grid" id="pbrGrid"></div>
+
+    <div class="section-title">二、5 张 RGBA 透明抠像成品（边缘消溢色 & 实景叠放测试）</div>
+    <div class="toolbar">
+      <span>背景底板切换：</span>
+      <button class="btn active" data-bg="bg-basalt">深黑玄武岩墙</button>
+      <button class="btn" data-bg="bg-sandstone">橄榄砂岩壁面</button>
+      <button class="btn" data-bg="bg-checker">透明棋盘格</button>
+    </div>
+
+    <div class="cutout-grid" id="cutoutGrid"></div>
+
+    <div class="section-title">三、翻译器前景 + 独立磁带轮 + CRT 叠字联动实测</div>
+    <div class="toolbar">
+      <span>磁带轮状态：</span>
+      <button class="btn active" id="reelSlowBtn">慢速锁定</button>
+      <button class="btn" id="reelFastBtn">高速翻译</button>
+      <button class="btn" id="reelStopBtn">静止</button>
+    </div>
+    <div class="translator-demo bg-basalt" id="demoBox">
+      <img class="fg" src="./translator_foreground.png" alt="翻译器前景" />
+      <div class="tape-clip" id="tapeClip"><img src="./tape_reel_wheel.png" alt="磁带轮" /></div>
+      <div class="crt-overlay-text">&lt;!&gt;未翻译的挪麦文字&lt;!&gt;</div>
+    </div>
+  </div>
+
+  <script>
+    const PBR_SETS = [
+      { key: "wall_basalt", title: "玄武岩人字纹文字墙", size: "1024×1024 · 四方无缝", trim: false },
+      { key: "floor_hex", title: "遗迹六边形陶土地砖", size: "1024×1024 · 四方无缝", trim: false },
+      { key: "wall_sandstone", title: "砂岩迷宫浮雕壁面", size: "1024×1024 · 四方无缝", trim: false },
+      { key: "frieze_zigzag", title: "顶部几何人字饰带", size: "1024×512 · 左右无缝", trim: true }
+    ];
+
+    const CUTOUTS = [
+      { file: "translator_foreground.png", title: "翻译器第一人称前景", desc: "1672×941 · 绿幕精抠消溢色，CRT 内屏 100% 完整保留" },
+      { file: "tape_reel_wheel.png", title: "三叶磁带轮（已居中）", desc: "512×512 · 圆心严格居中 (256,256)，三扇窗全透明" },
+      { file: "nomai_sconce.png", title: "挪麦金色菱形墙灯", desc: "1024×1024 · 铜框不透明 + 外圈暖金发光平滑透明" },
+      { file: "nomai_eye_relief.png", title: "宇宙之眼放射浮雕", desc: "1024×1024 · 尖刺去灰边 + 中心孔透空" },
+      { file: "translator_concept_cutout.png", title: "翻译器 3D 概念参考（去背版）", desc: "1024×1024 · 金属面板完全保留，外框与线缆孔洁净去背" }
+    ];
+
+    let curChannel = "albedo";
+    let tile2x2 = true;
+    let curBg = "bg-basalt";
+
+    const pbrGrid = document.getElementById("pbrGrid");
+    function renderPbr() {
+      pbrGrid.innerHTML = "";
+      for (const s of PBR_SETS) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const file = `${s.key}_${curChannel}.png`;
+        card.innerHTML = `
+          <div class="card-title">${s.title}</div>
+          <div class="card-sub">${file} · ${s.size}</div>
+          <div class="tex-box ${s.trim ? "trim" : ""} ${tile2x2 ? "tile2x2" : ""}" style="background-image:url('./${file}')"></div>
+        `;
+        pbrGrid.appendChild(card);
+      }
+    }
+
+    const cutoutGrid = document.getElementById("cutoutGrid");
+    function renderCutouts() {
+      cutoutGrid.innerHTML = "";
+      for (const c of CUTOUTS) {
+        const card = document.createElement("div");
+        card.className = "card";
+        card.innerHTML = `
+          <div class="card-title">${c.title}</div>
+          <div class="card-sub">${c.desc}</div>
+          <div class="cutout-stage ${curBg}"><img src="./${c.file}" alt="${c.title}" /></div>
+        `;
+        cutoutGrid.appendChild(card);
+      }
+    }
+
+    document.querySelectorAll("[data-channel]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-channel]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        curChannel = btn.dataset.channel;
+        renderPbr();
+      });
+    });
+
+    const tileBtn = document.getElementById("tileBtn");
+    tileBtn.addEventListener("click", () => {
+      tile2x2 = !tile2x2;
+      tileBtn.classList.toggle("active", tile2x2);
+      tileBtn.textContent = tile2x2 ? "2×2 无缝平铺预览" : "1×1 单张预览";
+      renderPbr();
+    });
+
+    document.querySelectorAll("[data-bg]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-bg]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        curBg = btn.dataset.bg;
+        renderCutouts();
+      });
+    });
+
+    const tapeClip = document.getElementById("tapeClip");
+    const reelBtns = [document.getElementById("reelSlowBtn"), document.getElementById("reelFastBtn"), document.getElementById("reelStopBtn")];
+    function setReelMode(mode) {
+      reelBtns.forEach(b => b.classList.remove("active"));
+      tapeClip.classList.remove("fast", "paused");
+      if (mode === "slow") { reelBtns[0].classList.add("active"); }
+      if (mode === "fast") { reelBtns[1].classList.add("active"); tapeClip.classList.add("fast"); }
+      if (mode === "stop") { reelBtns[2].classList.add("active"); tapeClip.classList.add("paused"); }
+    }
+    reelBtns[0].onclick = () => setReelMode("slow");
+    reelBtns[1].onclick = () => setReelMode("fast");
+    reelBtns[2].onclick = () => setReelMode("stop");
+
+    renderPbr();
+    renderCutouts();
+  </script>
+</body>
+</html>
