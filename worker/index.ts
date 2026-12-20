@@ -279,7 +279,7 @@ export default {
       const viewport = clip(body.viewport, 32)
       const language = clip(body.language, 32)
       const referrer = clip(body.referrer, 256)
-      const readCount = Math.min(7, Math.max(0, Math.floor(Number(body.readCount) || 0)))
+      const readCount = Math.min(15, Math.max(0, Math.floor(Number(body.readCount) || 0)))
       const durationSec = Math.min(86400, Math.max(0, Math.floor(Number(body.durationSec) || 0)))
       const loadState = clip(body.loadState, 32)
       const now = Date.now()
@@ -361,6 +361,29 @@ export default {
       if (!isSameOriginIfPresent(request, url)) return json({ error: 'Forbidden' }, 403)
       return json({ ok: true }, 200, {
         'Set-Cookie': sessionCookieHeader('', 0, url),
+      })
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/wall-stats') {
+      const id = (url.searchParams.get('id') || '').trim()
+      if (!/^w_[a-z0-9]{6,20}$/.test(id)) {
+        return json({ error: 'Invalid wall id' }, 400)
+      }
+      const total = Math.min(15, Math.max(4, Math.floor(Number(url.searchParams.get('total')) || 7)))
+      const row = await env.DB.prepare(
+        `SELECT
+          COUNT(*) AS visits,
+          COUNT(DISTINCT visitor_id) AS uniqueVisitors,
+          COUNT(DISTINCT CASE WHEN read_count >= ? THEN visitor_id END) AS completed
+        FROM visits
+        WHERE tag = ? OR tag LIKE ?`,
+      )
+        .bind(total, id, id + '|%')
+        .first()
+      return json({
+        visits: Number(row?.visits ?? 0),
+        uniqueVisitors: Number(row?.uniqueVisitors ?? 0),
+        completed: Number(row?.completed ?? 0),
       })
     }
 

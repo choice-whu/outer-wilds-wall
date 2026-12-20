@@ -337,13 +337,19 @@ export function layoutWall(nodes: WallNode[], origin: Point = { x: 0, y: 0.56 })
   let scale = 1
   for (const b of branches)
     for (const p of b.points) {
-      scale = Math.min(
-        scale,
-        2.38 / (Math.abs(p.x - origin.x) || 1e-8),
+      const xScale =
+        p.x > origin.x
+          ? (2.38 - origin.x) / (p.x - origin.x)
+          : p.x < origin.x
+            ? (origin.x + 2.38) / (origin.x - p.x)
+            : 1
+      const yScale =
         p.y > origin.y
           ? (3.04 - origin.y) / (p.y - origin.y)
-          : (0.46 - origin.y) / (p.y - origin.y || -1e-8),
-      )
+          : p.y < origin.y
+            ? (origin.y - 0.46) / (origin.y - p.y)
+            : 1
+      scale = Math.min(scale, xScale, yScale)
     }
   for (const b of branches)
     for (const p of b.points) {

@@ -618,13 +618,19 @@ export function renderAdminHtml(): string {
           const locParts = [v.country, v.region, v.city].filter(Boolean);
           const locText = locParts.length ? locParts.join(' · ') : '未知位置';
           const shortId = (v.visitor_id || '').slice(0, 8);
-          const readCount = Math.min(7, Math.max(0, Number(v.read_count) || 0));
-          const pct = Math.round((readCount / 7) * 100);
+          const readCount = Math.min(15, Math.max(0, Number(v.read_count) || 0));
+          const isCustomWall = typeof v.tag === 'string' && v.tag.startsWith('w_');
+          const denom = isCustomWall ? Math.max(7, readCount) : 7;
+          const pct = Math.min(100, Math.round((readCount / denom) * 100));
           const labelText = v.label ? v.label : '+ 添加备注';
           const inputBadge = v.input_mode === '触屏'
             ? '<span class="pill violet">触屏操作</span>'
             : '<span class="pill">键鼠操作</span>';
-          const tagBadge = v.tag ? '<span class="pill amber">暗号: ' + esc(v.tag) + '</span>' : '';
+          const tagBadge = v.tag
+            ? isCustomWall
+              ? '<span class="pill amber">自定义墙: ' + esc(v.tag) + '</span>'
+              : '<span class="pill amber">暗号: ' + esc(v.tag) + '</span>'
+            : '';
           const modelLine = [v.device_type, v.device_model, v.os].filter(Boolean).join(' · ');
           const browserLine = [v.browser, v.screen ? v.screen : '', v.language].filter(Boolean).join(' · ');
           const ls = String(v.load_state || '');
@@ -658,7 +664,7 @@ export function renderAdminHtml(): string {
               '<div class="sub-val">' + esc(relTime(v.created_at)) + ' · 停留 ' + esc(fmtDuration(v.duration_sec)) + '</div>' +
             '</td>' +
             '<td>' +
-              '<div class="main-val">' + readCount + ' / 7 支' + (readCount >= 7 ? ' ✓' : '') + '</div>' +
+              '<div class="main-val">' + (isCustomWall || readCount > 7 ? readCount + ' 支' : readCount + ' / 7 支' + (readCount >= 7 ? ' ✓' : '')) + '</div>' +
               '<div class="prog-wrap"><div class="prog-fill" style="width:' + pct + '%"></div></div>' +
               (stateBadge ? '<div>' + stateBadge + '</div>' : '') +
             '</td>' +

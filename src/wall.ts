@@ -106,7 +106,7 @@ function glyphs(branch: Branch): { ink: InkSample[]; flourishes: InkFlourish[] }
 }
 
 export class WritingWall {
-  readonly branches: InkBranch[]
+  branches: InkBranch[]
   readonly mesh: T.Mesh
   private canvas = document.createElement('canvas')
   private ctx: CanvasRenderingContext2D
@@ -117,6 +117,7 @@ export class WritingWall {
   private full = false
   private colors = false
   private preview = false
+  private selectedId: string | null = null
   private origin: Point
 
   constructor(
@@ -176,6 +177,24 @@ export class WritingWall {
   recolor() {
     this.colors = !this.colors
     return this.colors
+  }
+
+  setSelected(id: string | null) {
+    if (this.selectedId === id) return
+    this.selectedId = id
+    this.dirty = true
+  }
+
+  rebuild(
+    nodes: WallNode[],
+    opts: { preview: boolean; animate: boolean; selectedId?: string | null },
+  ) {
+    this.branches = layoutWall(nodes, this.origin).map((b) => {
+      const g = glyphs(b)
+      return { ...b, ink: g.ink, flourishes: g.flourishes, grow: 0, silver: 0 }
+    })
+    this.selectedId = opts.selectedId ?? null
+    this.begin(opts.preview, opts.animate)
   }
 
   private visible(b: Branch) {
@@ -250,12 +269,23 @@ export class WritingWall {
       const progress = this.shown(b)
       const limit = Math.floor((b.ink.length - 1) * progress)
       const isGold = Boolean(b.node.gold)
-      const haloCol = isGold
-        ? rgb([245, 168, 36], [218, 154, 48], b.silver)
-        : rgb([84, 88, 242], [141, 155, 152], b.silver)
-      const coreCol = isGold
-        ? rgb([255, 238, 154], [255, 224, 138], b.silver)
-        : rgb([166, 174, 255], [220, 228, 225], b.silver)
+      const hasSelection = this.selectedId !== null
+      const isSelected = hasSelection && b.node.id === this.selectedId
+      const dim = hasSelection && !isSelected ? 0.48 : 1
+      const haloCol = isSelected
+        ? isGold
+          ? 'rgb(255,204,72)'
+          : 'rgb(96,228,255)'
+        : isGold
+          ? rgb([245, 168, 36], [218, 154, 48], b.silver)
+          : rgb([84, 88, 242], [141, 155, 152], b.silver)
+      const coreCol = isSelected
+        ? isGold
+          ? 'rgb(255,248,196)'
+          : 'rgb(228,252,255)'
+        : isGold
+          ? rgb([255, 238, 154], [255, 224, 138], b.silver)
+          : rgb([166, 174, 255], [220, 228, 225], b.silver)
 
       // Render in 14 tapered chunks from root to inner curl tip
       const chunks = 14
@@ -284,14 +314,19 @@ export class WritingWall {
 
         ctx.strokeStyle = haloCol
         ctx.shadowColor = haloCol
-        ctx.shadowBlur = (isGold ? 13 * (1 - b.silver) + 6 : 9 * (1 - b.silver) + 2.5) * taper
-        ctx.lineWidth = (isGold ? 3.8 : 3.4) * taper
-        ctx.globalAlpha = isGold ? 0.78 : 0.65
+        ctx.shadowBlur =
+          (isSelected
+            ? 22
+            : isGold
+              ? 13 * (1 - b.silver) + 6
+              : 9 * (1 - b.silver) + 2.5) * taper
+        ctx.lineWidth = (isSelected ? 5.6 : isGold ? 3.8 : 3.4) * taper
+        ctx.globalAlpha = (isSelected ? 0.94 : isGold ? 0.78 : 0.65) * dim
         ctx.stroke()
 
-        ctx.globalAlpha = 0.96
-        ctx.shadowBlur = 0
-        ctx.lineWidth = (isGold ? 2.1 : 1.85) * taper
+        ctx.globalAlpha = 0.96 * dim
+        ctx.shadowBlur = isSelected ? 4 : 0
+        ctx.lineWidth = (isSelected ? 2.8 : isGold ? 2.1 : 1.85) * taper
         ctx.strokeStyle = coreCol
         ctx.stroke()
       }
@@ -299,12 +334,12 @@ export class WritingWall {
       // Delicate side calligraphic flourishes along clusters
       ctx.strokeStyle = coreCol
       ctx.shadowColor = haloCol
-      ctx.shadowBlur = isGold ? 5.5 : 4 * (1 - b.silver)
+      ctx.shadowBlur = isSelected ? 8 : isGold ? 5.5 : 4 * (1 - b.silver)
       for (const fl of b.flourishes) {
         if (fl.t > progress) break
         const taper = 1 - 0.45 * fl.t ** 1.3
-        ctx.globalAlpha = 0.82
-        ctx.lineWidth = 1.35 * taper
+        ctx.globalAlpha = (isSelected ? 0.96 : 0.82) * dim
+        ctx.lineWidth = (isSelected ? 1.8 : 1.35) * taper
         ctx.beginPath()
         ctx.moveTo(px(fl.points[0].x), py(fl.points[0].y))
         ctx.lineTo(px(fl.points[1].x), py(fl.points[1].y))

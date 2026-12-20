@@ -1,6 +1,6 @@
 import * as T from 'three'
 import './style.css'
-import { cfg, orderedNodes, retrieve, persist, progressKey, settingsKey, loadSettings } from './config'
+import { cfg, orderedNodes, retrieve, persist, settingsKey, loadSettings, type WallNode } from './config'
 import { AudioManager } from './audio'
 import { loadScene } from './scene'
 import { Walker } from './controller'
@@ -8,7 +8,17 @@ import { WritingWall, type InkBranch } from './wall'
 import { Scanner, Translator } from './translator'
 import { Hud } from './hud'
 import { BlackHoleIntro } from './intro'
-import { createTracker } from './telemetry'
+import { createTracker, fetchWallStats } from './telemetry'
+import { WallEditor, copyText } from './editor'
+import {
+  buildWallShareUrl,
+  cloneNodes,
+  getWallTemplates,
+  loadDraft,
+  progressKeyFor,
+  readWallFromLocation,
+  type CustomWallData,
+} from './wallCodec'
 
 const app = document.querySelector<HTMLElement>('#app')!
 const settings = loadSettings()
@@ -45,21 +55,62 @@ function classifyError(error: unknown): { code: string; message: string } {
   }
 }
 
-async function run() {
-  const nodes = orderedNodes(cfg.nodes)
-  const saved = retrieve(progressKey)
-  const read = new Set<string>()
-  if (!preview && Array.isArray(saved)) {
-    for (const n of nodes)
-      if (saved.includes(n.id) && (!n.parentId || read.has(n.parentId))) read.add(n.id)
-  }
+interface ActiveWallState extends CustomWallData {
+  isCustom: boolean
+  wallId: string | null
+  encoded: string | null
+}
 
+async function run() {
+  const defaultNodes = orderedNodes(cfg.nodes)
+  const initialRoute = readWallFromLocation()
+  const activeWall: ActiveWallState = initialRoute.wall
+    ? {
+        title: initialRoute.wall.title,
+        location: initialRoute.wall.location,
+        allowRemix: initialRoute.wall.allowRemix,
+        nodes: initialRoute.wall.nodes,
+        isCustom: true,
+        wallId: initialRoute.wall.wallId,
+        encoded: initialRoute.wall.encoded,
+      }
+    : {
+        title: cfg.title,
+        location: cfg.location,
+        allowRemix: true,
+        nodes: defaultNodes,
+        isCustom: false,
+        wallId: null,
+        encoded: null,
+      }
+  document.title = activeWall.title
+  hud.setWallMeta({
+    title: activeWall.title,
+    location: activeWall.location,
+    isCustom: activeWall.isCustom,
+    allowRemix: activeWall.allowRemix,
+  })
+  if (preview) hud.refreshPreviewOptions(activeWall.nodes)
+
+  const read = new Set<string>()
+  const loadReadProgress = (wallId: string | null, nodes: WallNode[]) => {
+    read.clear()
+    if (preview) return
+    const saved = retrieve(progressKeyFor(wallId))
+    if (Array.isArray(saved)) {
+      for (const n of nodes)
+        if (saved.includes(n.id) && (!n.parentId || read.has(n.parentId))) read.add(n.id)
+    }
+  }
+  loadReadProgress(activeWall.wallId, activeWall.nodes)
+
+  const skipIntro = preview || initialRoute.openEditor
   let touchMode = matchMedia('(pointer: coarse)').matches
   hud.setTouch(touchMode)
   if (/(WindowsWechat|MacWechat|UnifiedPCWindowsWechat)/i.test(navigator.userAgent)) {
     hud.showDesktopWechatTip()
   }
-  const tracker = createTracker(preview, read.size, touchMode)
+  const tracker = createTracker(preview, read.size, touchMode, activeWall.wallId)
 
   let renderer: T.WebGLRenderer
   try {
@@ -75,9 +126,9 @@ async function run() {
   renderer.autoClear = false
 
   const audio = new AudioManager(settings)
-  const intro = preview ? undefined : new BlackHoleIntro(hud.viewport.clientWidth, hud.viewport.clientHeight)
+  const intro = skipIntro ? undefined : new BlackHoleIntro(hud.viewport.clientWidth, hud.viewport.clientHeight)
 
-  let phase: 'intro' | 'loading' | 'playing' | 'paused' = preview ? 'loading' : 'intro'
+  let phase: 'intro' | 'loading' | 'playing' | 'paused' | 'editing' = skipIntro ? 'loading' : 'intro'
   let fallback = false
   let wasLocked = false
   let flashOpacity = 0
@@ -92,6 +143,9 @@ async function run() {
   let edgeYaw = 0
   let time = 0
   let last = performance.now()
+  let completeBannerTimer = 0
+  let editorInset = { left: 0, bottom: 0 }
+  let savedPose: { pos: T.Vector3; yaw: number; pitch: number; equipped: boolean } | null = null
 
   let sceneObj: LoadedScene | undefined
   let clipsObj: PreparedClips | undefined
@@ -133,6 +187,21 @@ async function run() {
     }
   }
 
+  const applyCameraOffset = () => {
+    if (!sceneObj) return
+    const w = Math.max(1, hud.viewport.clientWidth)
+    const h = Math.max(1, hud.viewport.clientHeight)
+    if (phase === 'editing' && (editorInset.left > 0 || editorInset.bottom > 0)) {
+      // Shift optical center into the unobstructed region (right of desktop drawer or above mobile sheet)
+      const shiftX = -editorInset.left * 0.5
+      const shiftY = editorInset.bottom * 0.5
+      sceneObj.camera.setViewOffset(w, h, shiftX, shiftY, w, h)
+    } else {
+      sceneObj.camera.clearViewOffset()
+    }
+    sceneObj.camera.updateProjectionMatrix()
+  }
+
   const bufSize = new T.Vector2()
   const resize = () => {
     const w = hud.viewport.clientWidth
@@ -147,6 +216,7 @@ async function run() {
         cam.aspect = aspect
         cam.updateProjectionMatrix()
       }
+      applyCameraOffset()
     }
   }
   resize()
@@ -229,12 +299,206 @@ async function run() {
     lock()
   }
 
+  const refreshStats = () => {
+    if (!activeWall.isCustom || !activeWall.wallId) {
+      hud.setWallStats('')
+      return
+    }
+    const id = activeWall.wallId
+    void fetchWallStats(id, activeWall.nodes.length).then((stats) => {
+      if (activeWall.wallId !== id) return
+      if (!stats) {
+        hud.setWallStats('')
+        return
+      }
+      hud.setWallStats(`${stats.uniqueVisitors} 人抵达 · ${stats.completed} 人全部破译`)
+    })
+  }
+
+  const copyCurrentWallUrl = async () => {
+    if (!activeWall.encoded) return
+    const url = buildWallShareUrl(activeWall.encoded)
+    const ok = await copyText(url)
+    hud.notice(ok ? '已复制当前文字墙分享链接' : '复制失败，请从地址栏复制')
+  }
+
+  const editor = new WallEditor(app, {
+    onChange: (draft, selectedId) => {
+      if (!wall || phase !== 'editing') return
+      try {
+        const ordered = orderedNodes(draft.nodes)
+        wall.rebuild(ordered, { preview: true, animate: false, selectedId })
+      } catch {
+        /* Wait until tree is valid before redrawing 3D wall. */
+      }
+    },
+    onSelectNode: (id) => {
+      if (!wall || phase !== 'editing') return
+      wall.setSelected(id)
+    },
+    onInsetChange: (inset) => {
+      editorInset = inset
+      applyCameraOffset()
+    },
+    onPreviewPlay: (data, encodedInfo) => {
+      editor.close()
+      applyWall(data, encodedInfo, { resetRead: true, animate: true })
+      exitEditor(false)
+      hud.notice(`已载入「${data.title.trim() || cfg.title}」，举起翻译器开始破译`)
+    },
+    onClose: () => {
+      editor.close()
+      exitEditor(true)
+    },
+    onOpenUrl: (url) => {
+      const idx = url.indexOf('#w=')
+      if (idx < 0) {
+        location.href = url
+        return
+      }
+      location.hash = url.slice(idx)
+      location.reload()
+    },
+    onNotice: (text) => hud.notice(text),
+  })
+
+  function applyWall(
+    data: CustomWallData,
+    encodedInfo: { encoded: string; wallId: string; url: string } | null,
+    opts: { resetRead: boolean; animate: boolean },
+  ) {
+    const cleanNodes = orderedNodes(data.nodes)
+    activeWall.title = data.title.trim() || cfg.title
+    activeWall.location = data.location.trim() || cfg.location
+    activeWall.allowRemix = data.allowRemix
+    activeWall.nodes = cleanNodes
+    activeWall.isCustom = Boolean(encodedInfo)
+    activeWall.wallId = encodedInfo?.wallId ?? null
+    activeWall.encoded = encodedInfo?.encoded ?? null
+
+    document.title = activeWall.title
+    hud.setWallMeta({
+      title: activeWall.title,
+      location: activeWall.location,
+      isCustom: activeWall.isCustom,
+      allowRemix: activeWall.allowRemix,
+    })
+    hud.refreshPreviewOptions(activeWall.nodes)
+    clearTimeout(completeBannerTimer)
+    hud.hideCompleteBanner()
+
+    try {
+      const targetUrl = encodedInfo
+        ? new URL(location.pathname, location.origin).href + '#w=' + encodedInfo.encoded
+        : new URL(location.pathname, location.origin).href
+      history.replaceState(null, '', targetUrl)
+    } catch {
+      /* Ignore history errors. */
+    }
+
+    cancel()
+    target = undefined
+    pinned = undefined
+    if (opts.resetRead) {
+      read.clear()
+      if (!preview) persist(progressKeyFor(activeWall.wallId), [])
+      audio.music(false)
+    } else {
+      loadReadProgress(activeWall.wallId, activeWall.nodes)
+    }
+
+    wall?.rebuild(activeWall.nodes, {
+      preview,
+      animate: opts.animate,
+      selectedId: null,
+    })
+    tracker.setWall(activeWall.wallId, read.size)
+    refreshStats()
+    if (opts.animate) audio.play('spiral_grow')
+  }
+
+  function enterEditor(mode: 'fresh' | 'remix' | 'current') {
+    if (!sceneObj || !walker || !wall || !rig) return
+    clearTimeout(completeBannerTimer)
+    hud.hideCompleteBanner()
+    if (hud.pause.open) hud.pause.close()
+    if (document.pointerLockElement) document.exitPointerLock()
+    cancel()
+    target = undefined
+    pinned = undefined
+    lastMouse = undefined
+    edgeYaw = 0
+    lookPointerId = null
+    scanPointerId = null
+    resetStick()
+    walker.keys.clear()
+
+    if (phase !== 'editing') {
+      savedPose = {
+        pos: walker.camera.position.clone(),
+        yaw: walker.yaw,
+        pitch: walker.pitch,
+        equipped: rig.equipped,
+      }
+    }
+    rig.equipped = false
+    phase = 'editing'
+    hud.setHudHidden(true)
+
+    // Frame full basalt wall clearly for live editing
+    walker.camera.position.set(0, 1.72, 1.85)
+    walker.yaw = 0
+    walker.pitch = -0.015
+    walker.camera.rotation.set(walker.pitch, walker.yaw, 0, 'YXZ')
+
+    let initial: CustomWallData
+    if (mode === 'remix' || mode === 'current') {
+      initial = {
+        title: activeWall.title,
+        location: activeWall.location,
+        allowRemix: activeWall.allowRemix,
+        nodes: cloneNodes(activeWall.nodes),
+      }
+    } else {
+      const draft = loadDraft()
+      initial = draft ?? getWallTemplates()[0].data
+    }
+    editor.open(initial)
+    applyCameraOffset()
+  }
+
+  function exitEditor(restoreActiveWall: boolean) {
+    if (!sceneObj || !walker || !wall || !rig) return
+    editorInset = { left: 0, bottom: 0 }
+    sceneObj.camera.clearViewOffset()
+    sceneObj.camera.updateProjectionMatrix()
+    hud.setHudHidden(false)
+    if (savedPose) {
+      walker.camera.position.copy(savedPose.pos)
+      walker.yaw = savedPose.yaw
+      walker.pitch = savedPose.pitch
+      walker.camera.rotation.set(walker.pitch, walker.yaw, 0, 'YXZ')
+      rig.equipped = restoreActiveWall ? savedPose.equipped : false
+      savedPose = null
+    }
+    if (restoreActiveWall) {
+      wall.rebuild(activeWall.nodes, { preview, animate: false, selectedId: null })
+    } else {
+      wall.setSelected(null)
+    }
+    lastMouse = undefined
+    edgeYaw = 0
+    ignoreUntil = performance.now() + 150
+    phase = 'playing'
+    hud.viewport.focus()
+  }
+
   function enterChamber(isPreview: boolean) {
     if (!sceneObj) return
     hud.setIntroStatus('', false)
     const { world, camera } = sceneObj
     walker = new Walker(camera, () => audio.step())
-    wall = new WritingWall(nodes, sceneObj.anchor, read, world)
+    wall = new WritingWall(activeWall.nodes, sceneObj.anchor, read, world)
     rig = new Translator(sceneObj.translator, sceneObj.reflection)
     scanner = new Scanner(world)
     resize()
@@ -256,6 +520,10 @@ async function run() {
     phase = 'playing'
     tracker.setState('entered')
     hud.enter(isPreview)
+    refreshStats()
+    if (initialRoute.invalid) {
+      hud.notice('分享链接已损坏或被截断，已为你打开默认遗迹文字墙')
+    }
     if (touchMode) {
       clearTimeout(touchHintTimer)
       touchHintTimer = window.setTimeout(() => hud.hideTouchHint(), 5500)
@@ -269,6 +537,13 @@ async function run() {
       if (!isPreview) audio.play('spiral_grow')
     }
     if (audio.contextRunning && read.size) audio.music(true)
+
+    if (initialRoute.openEditor) {
+      walker.spawn()
+      flashOpacity = 0
+      hud.setFlash(0)
+      enterEditor(activeWall.isCustom ? 'current' : 'fresh')
+    }
   }
 
   document.addEventListener('pointerlockchange', () => {
@@ -277,9 +552,11 @@ async function run() {
     if (document.pointerLockElement === hud.viewport) {
       wasLocked = true
       fallback = false
+      hud.updateCompleteBannerLock(true)
     } else {
       const hadLock = wasLocked
       wasLocked = false
+      hud.updateCompleteBannerLock(false)
       if (hadLock && phase === 'playing') pause()
       else fallback = true
     }
@@ -305,13 +582,21 @@ async function run() {
     pinned = undefined
     target = undefined
     hud.pick.value = ''
-    if (!preview) persist(progressKey, [])
+    clearTimeout(completeBannerTimer)
+    hud.hideCompleteBanner()
+    if (!preview) persist(progressKeyFor(activeWall.wallId), [])
     audio.music(false)
     wall.begin(preview, true)
     equip(false)
     resume()
     audio.play('spiral_grow')
   })
+  hud.bind('.open-editor', () => enterEditor('fresh'))
+  hud.bind('.remix-wall', () => enterEditor('remix'))
+  hud.bind('.copy-wall', () => void copyCurrentWallUrl())
+  hud.bind('.cb-open-editor', () => enterEditor('fresh'))
+  hud.bind('.cb-remix', () => enterEditor('remix'))
+  hud.bind('.cb-share', () => void copyCurrentWallUrl())
   hud.pick.onchange = () => {
     if (!wall) return
     cancel()
@@ -582,7 +867,7 @@ async function run() {
       walker.rotate(dx * 0.002 * settings.sensitivity, dy * 0.002 * settings.sensitivity)
       return
     }
-    if (ev.target instanceof HTMLElement && ev.target.closest('.author, dialog, .fatal, .touch-ui')) {
+    if (ev.target instanceof HTMLElement && ev.target.closest('.author, dialog, .fatal, .touch-ui, .wall-editor, .complete-banner')) {
       lastMouse = undefined
       edgeYaw = 0
       return
@@ -635,7 +920,7 @@ async function run() {
     .then((loadedScene) => {
       sceneObj = loadedScene
       hud.setIntroStatus('', false)
-      if (preview) enterChamber(true)
+      if (skipIntro) enterChamber(preview)
     })
     .catch((error) => {
       console.error(error)
@@ -663,6 +948,19 @@ async function run() {
       audio.updateIntroSound(state.fall, true)
       intro.render(renderer)
       if (state.done && assetsReady) enterChamber(false)
+    } else if (phase === 'editing') {
+      if (sceneObj && wall) {
+        time += elapsed
+        if (flashOpacity > 0) {
+          flashOpacity = Math.max(0, flashOpacity - dt / 0.95)
+          hud.setFlash(flashOpacity ** 1.6)
+        }
+        wall.update(Math.min(elapsed, 0.25), time)
+        sceneObj.violet.intensity = 0.65 + 0.16 * Math.sin(time * 2.6)
+        sceneObj.dust.rotation.y = Math.sin(time * 0.06) * 0.04
+        renderer.clear()
+        renderer.render(sceneObj.world, sceneObj.camera)
+      }
     } else if (phase === 'playing' || phase === 'paused') {
       if (phase !== 'paused' && sceneObj && walker && wall && rig && scanner) {
         time += elapsed
@@ -684,13 +982,23 @@ async function run() {
         }
         if (scan && now - scanStart >= 850) {
           const id = scan.node.id
+          const prevSize = read.size
           cancel()
           read.add(id)
           tracker.update(read.size, touchMode)
-          if (!preview) persist(progressKey, [...read])
+          if (!preview) persist(progressKeyFor(activeWall.wallId), [...read])
           audio.play('translator_decode_done')
-          if (nodes.some((n) => n.parentId === id)) audio.play('spiral_grow')
+          if (activeWall.nodes.some((n) => n.parentId === id)) audio.play('spiral_grow')
           if (read.size === 1) audio.music(true)
+          if (prevSize < activeWall.nodes.length && read.size === activeWall.nodes.length) {
+            clearTimeout(completeBannerTimer)
+            completeBannerTimer = window.setTimeout(() => {
+              if (phase === 'playing' || phase === 'paused') {
+                hud.showCompleteBanner(Boolean(document.pointerLockElement))
+                refreshStats()
+              }
+            }, 1600)
+          }
         }
         const active = pinned || target
         const isRead = !!active && (!!pinned || read.has(active.node.id))

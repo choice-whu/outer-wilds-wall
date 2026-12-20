@@ -21,25 +21,60 @@ function getVisitorId(): string {
   }
 }
 
+export interface WallStats {
+  visits: number
+  uniqueVisitors: number
+  completed: number
+}
+
+export async function fetchWallStats(wallId: string, total: number): Promise<WallStats | null> {
+  if (!/^w_[a-z0-9]{6,20}$/.test(wallId)) return null
+  try {
+    const res = await fetch(
+      `/api/wall-stats?id=${encodeURIComponent(wallId)}&total=${Math.min(15, Math.max(4, Math.floor(total)))}`,
+      { cache: 'no-store' },
+    )
+    if (!res.ok) return null
+    const data = (await res.json()) as Partial<WallStats>
+    return {
+      visits: Number(data.visits ?? 0),
+      uniqueVisitors: Number(data.uniqueVisitors ?? 0),
+      completed: Number(data.completed ?? 0),
+    }
+  } catch {
+    return null
+  }
+}
+
 export interface Tracker {
   update(readCount: number, touchMode: boolean): void
   setState(state: string): void
+  setWall(wallId: string | null, readCount: number): void
+}
+
+function composeTag(wallId: string | null, urlTag: string): string {
+  const combined = wallId ? (urlTag ? `${wallId}|${urlTag}` : wallId) : urlTag
+  return combined.trim().slice(0, 64)
 }
 
 export function createTracker(
   preview: boolean,
   initialReadCount: number,
   initialTouch: boolean,
+  initialWallId: string | null = null,
 ): Tracker {
   if (preview || location.pathname.startsWith('/admin')) {
-    return { update() {}, setState() {} }
+    return { update() {}, setState() {}, setWall() {} }
   }
 
   const visitorId = getVisitorId()
-  const visitId = makeId()
-  const startMs = performance.now()
   const params = new URLSearchParams(location.search)
-  const tag = (params.get('from') || params.get('to') || '').trim().slice(0, 64)
+  const urlTag = (params.get('from') || params.get('to') || '').trim().slice(0, 64)
+
+  let visitId = makeId()
+  let startMs = performance.now()
+  let tag = composeTag(initialWallId, urlTag)
+  let lastWallId = initialWallId
   let lastRead = initialReadCount
   let lastTouch = initialTouch
   let lastState = 'loading'
@@ -98,6 +133,16 @@ export function createTracker(
     setState(state: string) {
       if (!state || state === lastState) return
       lastState = state
+      send(lastRead, lastTouch, lastState, false)
+    },
+    setWall(wallId: string | null, readCount: number) {
+      if (wallId === lastWallId) return
+      flush()
+      lastWallId = wallId
+      visitId = makeId()
+      startMs = performance.now()
+      tag = composeTag(wallId, urlTag)
+      lastRead = Math.max(0, readCount)
       send(lastRead, lastTouch, lastState, false)
     },
   }

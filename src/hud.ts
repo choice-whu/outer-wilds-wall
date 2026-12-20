@@ -59,6 +59,17 @@ export class Hud {
   private touchRing: SVGCircleElement
   private touchMainLabel: HTMLElement
   private introStatus: HTMLElement
+  private locationText: HTMLElement
+  private pauseMeta: HTMLElement
+  private pauseMetaTitle: HTMLElement
+  private pauseMetaStats: HTMLElement
+  private remixWallBtn: HTMLButtonElement
+  private copyWallBtn: HTMLButtonElement
+  private completeBanner: HTMLElement
+  private completeStats: HTMLElement
+  private completeLockHint: HTMLElement
+  private completeRemixBtn: HTMLButtonElement
+  private completeShareBtn: HTMLButtonElement
   private lastTouchKey = ''
   private lastIntroKey = ''
   private q = <E extends HTMLElement = HTMLElement>(s: string) => this.root.querySelector<E>(s)!
@@ -88,13 +99,36 @@ export class Hud {
     <div class="hud" hidden>${instrument()}${globe()}<div class="lower"><span>${e(h.gravityLabel)}</span><b>${e(h.gravity)}</b>
     <svg class="jet" viewBox="0 0 100 100"><circle cx="50" cy="50" r="36" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="2 7"/><path d="M10 50h30m20 0h30M31 18l13 24m12 15 14 25M69 18 56 42M44 57 31 82" stroke="currentColor" stroke-width="2"/><path class="thrust" d="m45 32 5 -9 5 9m-10 38 5 9 5 -9M50 36v28" fill="none" stroke="currentColor" stroke-width="3"/></svg></div>
     <div class="ship">${e(h.shipLabel)} ${e(h.shipDistance)}<i>⌄</i></div><div class="reticle"></div><div class="keys"></div><div class="toast" role="status"></div>
+    <div class="complete-banner" hidden role="status">
+      <div class="cb-top">
+        <span class="cb-title">✦ 全部挪麦笔迹已破译</span>
+        <button type="button" class="cb-close" aria-label="关闭提示">×</button>
+      </div>
+      <div class="cb-stats" hidden></div>
+      <div class="cb-lock-hint" hidden>按 <kbd>Esc</kbd> 释放光标即可点击</div>
+      <div class="cb-actions">
+        <button type="button" class="cb-btn primary cb-open-editor">刻写我的文字墙</button>
+        <button type="button" class="cb-btn cb-remix" hidden>再刻一面</button>
+        <button type="button" class="cb-btn cb-share" hidden>分享此墙</button>
+      </div>
+    </div>
     <div class="touch-ui"><div class="t-top-actions"><button type="button" class="t-pill t-torch">手电</button><button type="button" class="t-pill t-menu">菜单</button></div>
     <div class="touch-hint">单指划动转视角 · 左摇杆移动</div>
     <div class="t-stick" aria-label="移动摇杆"><div class="t-knob"></div></div>
     <div class="t-actions"><button type="button" class="t-sub">跳跃</button><button type="button" class="t-main"><svg class="t-ring" viewBox="0 0 80 80"><circle class="t-ring-bg" cx="40" cy="40" r="36"/><circle class="t-ring-fill" cx="40" cy="40" r="36" pathLength="100"/></svg><span class="t-main-label">装备翻译器</span></button></div></div></div>
     <section class="fatal" hidden><div class="entry"><p class="dedication"></p><button class="enter"><span>${e(u.retry)}</span><i aria-hidden="true">↻</i></button></div></section>
-    <dialog class="pause"><div class="location">${compass}${e(cfg.location)}</div><h2>${e(u.pause)}</h2>
+    <dialog class="pause"><div class="location">${compass}<span class="location-text">${e(cfg.location)}</span></div><h2>${e(u.pause)}</h2>
+    <div class="pause-wall-meta" hidden>
+      <div class="pwm-row"><span class="pwm-badge">自定义遗迹墙</span><strong class="pwm-title"></strong></div>
+      <div class="pwm-stats" hidden></div>
+      <a class="pwm-back" href="./">← 返回原版遗迹</a>
+    </div>
     <fieldset><legend>${e(u.settings)}</legend>${setting('sensitivity', 0.3, 2.5, settings.sensitivity, 0.05)}${setting('music', 0, 1, settings.music, 0.01)}${setting('sounds', 0, 1, settings.sounds, 0.01)}</fieldset>
+    <div class="pause-create-row">
+      <button type="button" class="btn-outline open-editor">刻写我的文字墙</button>
+      <button type="button" class="btn-outline remix-wall" hidden>基于此墙再刻一面</button>
+      <button type="button" class="btn-outline copy-wall" hidden>复制此墙链接</button>
+    </div>
     <div class="actions"><button class="resume">${e(u.resume)}</button><button class="reset">${e(u.reset)}</button></div></dialog>
     <div class="author" hidden><label>${e(u.preview)} <select aria-label="${e(u.preview)}"><option value="">${e(u.free)}</option></select></label><button>${e(u.allRead)}</button></div>`
     this.viewport = this.q('#world')
@@ -112,6 +146,18 @@ export class Hud {
     this.touchRing = this.root.querySelector<SVGCircleElement>('.t-ring-fill')!
     this.touchMainLabel = this.q('.t-main-label')
     this.introStatus = this.q('.intro-status')
+    this.locationText = this.q('.location-text')
+    this.pauseMeta = this.q('.pause-wall-meta')
+    this.pauseMetaTitle = this.q('.pwm-title')
+    this.pauseMetaStats = this.q('.pwm-stats')
+    this.remixWallBtn = this.q<HTMLButtonElement>('.remix-wall')
+    this.copyWallBtn = this.q<HTMLButtonElement>('.copy-wall')
+    this.completeBanner = this.q('.complete-banner')
+    this.completeStats = this.q('.cb-stats')
+    this.completeLockHint = this.q('.cb-lock-hint')
+    this.completeRemixBtn = this.q<HTMLButtonElement>('.cb-remix')
+    this.completeShareBtn = this.q<HTMLButtonElement>('.cb-share')
+    this.q('.cb-close').addEventListener('click', () => this.hideCompleteBanner())
     if (preview)
       for (const n of cfg.nodes) this.pick.add(new Option(n.id + ' · ' + n.text.slice(0, 12), n.id))
     for (const input of root.querySelectorAll<HTMLInputElement>('input')) {
@@ -218,8 +264,48 @@ export class Hud {
     const n = this.q('.toast')
     n.textContent = text
     n.animate([{ opacity: 1 }, { opacity: 1, offset: 0.65 }, { opacity: 0 }], {
-      duration: 1400,
+      duration: 1600,
       fill: 'forwards',
     })
+  }
+  setWallMeta(meta: { title: string; location: string; isCustom: boolean; allowRemix: boolean }) {
+    this.locationText.textContent = meta.location
+    this.pauseMeta.hidden = !meta.isCustom
+    this.pauseMetaTitle.textContent = meta.title
+    this.remixWallBtn.hidden = !(meta.isCustom && meta.allowRemix)
+    this.copyWallBtn.hidden = !meta.isCustom
+    this.completeRemixBtn.hidden = !(meta.isCustom && meta.allowRemix)
+    this.completeShareBtn.hidden = !meta.isCustom
+    if (!meta.isCustom) {
+      this.pauseMetaStats.hidden = true
+      this.completeStats.hidden = true
+    }
+  }
+  setWallStats(text: string) {
+    const show = Boolean(text)
+    this.pauseMetaStats.textContent = text
+    this.pauseMetaStats.hidden = !show
+    this.completeStats.textContent = text
+    this.completeStats.hidden = !show
+  }
+  showCompleteBanner(locked: boolean) {
+    this.completeBanner.hidden = false
+    this.completeLockHint.hidden = !locked
+  }
+  updateCompleteBannerLock(locked: boolean) {
+    if (!this.completeBanner.hidden) {
+      this.completeLockHint.hidden = !locked
+    }
+  }
+  hideCompleteBanner() {
+    this.completeBanner.hidden = true
+  }
+  refreshPreviewOptions(nodes: { id: string; text: string }[]) {
+    this.pick.length = 1
+    for (const n of nodes) this.pick.add(new Option(n.id + ' · ' + n.text.slice(0, 12), n.id))
+    this.pick.value = ''
+  }
+  setHudHidden(hidden: boolean) {
+    this.q('.hud').classList.toggle('editor-hidden', hidden)
   }
 }
